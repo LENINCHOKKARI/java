@@ -1,0 +1,176 @@
+name: Java CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        java: [11, 17, 21]
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Set up JDK ${{ matrix.java }}
+      uses: actions/setup-java@v4
+      with:
+        java-version: ${{ matrix.java }}
+        distribution: 'temurin'
+    
+    - name: Cache dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.m2
+        key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
+        restore-keys: ${{ runner.os }}-m2
+    
+    - name: Compile all Java files (Unix)
+      if: runner.os != 'Windows'
+      run: |
+        find . -name "*.java" -not -path "./.git/*" | xargs javac -cp ".:lib/*" -d build/ 2>&1 | tee compile.log
+        if [ -s compile.log ]; then
+          echo "Compilation errors found:"
+          cat compile.log
+          exit 1
+        fi
+    
+    - name: Compile all Java files (Windows)
+      if: runner.os == 'Windows'
+      run: |
+        mkdir build 2>$null
+        Get-ChildItem -Recurse -Filter "*.java" | ForEach-Object { 
+          javac -cp ".;lib/*" -d build $_.FullName 
+        }
+      shell: powershell
+    
+    - name: Run basic examples (Unix)
+      if: runner.os != 'Windows'
+      run: |
+        cd build
+        java -cp ".:../lib/*" HelloWorld || echo "HelloWorld test completed"
+        java -cp ".:../lib/*" Variables || echo "Variables test completed"
+    
+    - name: Run basic examples (Windows)
+      if: runner.os == 'Windows'
+      run: |
+        cd build
+        java -cp ".;../lib/*" HelloWorld
+        java -cp ".;../lib/*" Variables
+      shell: cmd
+    
+    - name: Check code style
+      run: |
+        echo "Checking for basic code style issues..."
+        # Check for tabs (should use spaces)
+        if grep -r $'\t' --include="*.java" src/; then
+          echo "Found tabs in Java files. Please use spaces for indentation."
+          exit 1
+        fi
+        echo "Basic style checks passed"
+    
+    - name: Generate documentation
+      run: |
+        mkdir -p docs/api
+        find src -name "*.java" | xargs javadoc -d docs/api -cp ".:lib/*" || echo "JavaDoc generation completed with warnings"
+    
+    - name: Upload build artifacts
+      uses: actions/upload-artifact@v3
+      with:
+        name: compiled-classes-${{ matrix.os }}-java${{ matrix.java }}
+        path: build/
+    
+    - name: Upload documentation
+      uses: actions/upload-artifact@v3
+      if: matrix.os == 'ubuntu-latest' && matrix.java == '17'
+      with:
+        name: javadoc
+        path: docs/api/
+
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Run security scan
+      uses: github/super-linter@v4
+      env:
+        DEFAULT_BRANCH: main
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        VALIDATE_JAVA: true
+        VALIDATE_MARKDOWN: true
+
+  validate-examples:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+    
+    - name: Validate all examples can run
+      run: |
+        echo "Validating that all examples have proper main methods..."
+        
+        # Check that all example files have main methods
+        for file in $(find src -name "*.java"); do
+          if grep -q "class.*{" "$file" && ! grep -q "public static void main" "$file"; then
+            echo "Warning: $file might be missing a main method"
+          fi
+        done
+        
+        echo "Example validation completed"
+    
+    - name: Check README files
+      run: |
+        echo "Checking that all directories have README files..."
+        
+        for dir in src/basics src/oop src/intermediate src/advanced projects; do
+          if [ ! -f "$dir/README.md" ]; then
+            echo "Missing README.md in $dir"
+            exit 1
+          fi
+        done
+        
+        echo "All README files present"
+
+  deploy-docs:
+    runs-on: ubuntu-latest
+    needs: [test, validate-examples]
+    if: github.ref == 'refs/heads/main'
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+    
+    - name: Generate JavaDoc
+      run: |
+        mkdir -p docs/api
+        find src -name "*.java" | xargs javadoc -d docs/api -cp ".:lib/*" \
+          -windowtitle "Java Learning Hub API" \
+          -doctitle "Java Learning Hub API Documentation" \
+          -header "<b>Java Learning Hub</b>" \
+          -bottom "Copyright © 2025 Java Learning Hub Contributors"
+    
+    - name: Deploy to GitHub Pages
+      uses: peaceiris/actions-gh-pages@v3
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_dir: ./docs

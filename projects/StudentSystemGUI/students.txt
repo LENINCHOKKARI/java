@@ -1,0 +1,8 @@
+1|Alice Johnson|20|Computer Science|85.50|alice@email.com
+2|Bob Smith|22|Mathematics|92.00|bob@email.com
+3|Charlie Brown|21|Physics|78.50|charlie@email.com
+4|Diana Prince|19|Computer Science|88.00|diana@email.com
+5|Eve Wilson|23|Mathematics|95.50|eve@email.com
+6|Frank Miller|20|Physics|67.00|frank@email.com
+7|Grace Lee|21|Computer Science|91.50|grace@email.com
+8|Henry Davis|22|Mathematics|73.00|henry@email.com
